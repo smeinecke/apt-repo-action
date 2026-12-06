@@ -36,6 +36,9 @@ inputs:
   github_repository:
     description: "Target repository of the Github pages"
     required: false
+  output_dir:
+    description: "Write repository to this local directory instead of cloning and pushing to a pages branch"
+    required: false
   skip_duplicates:
     description: "Skip already added packages if same version, regardless of checksum"
     required: false

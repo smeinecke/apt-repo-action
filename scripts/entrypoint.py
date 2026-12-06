@@ -211,7 +211,27 @@ class DebRepositoryBuilder:
         self.config["supported_version"] = options.get("INPUT_REPO_SUPPORTED_VERSION")
         self.config["key_private"] = options.get("INPUT_PRIVATE_KEY")
 
+        self.config["output_dir"] = (
+            options.get("INPUT_OUTPUT_DIR") or ""
+        ).strip()
+        if self.config["output_dir"]:
+            out = self.config["output_dir"].replace("\\", "/")
+            if out.startswith("/") or ".." in out.split("/"):
+                raise RuntimeError(
+                    f'Invalid output_dir "{self.config["output_dir"]}", '
+                    "must be a relative path inside the workspace without '..'"
+                )
+            self.config["output_dir"] = out
+
+        local_mode = bool(self.config["output_dir"])
         for ky, vl in self.config.items():
+            if ky == "output_dir":
+                continue
+            if local_mode and ky in {"github_token", "github_repo"}:
+                self.config[ky] = (vl or "").strip() or (
+                    "local/repository" if ky == "github_repo" else ""
+                )
+                continue
             if not vl or not vl.strip():
                 raise RuntimeError(f"Missing required parameter: {ky}")
             self.config[ky] = vl.strip()
@@ -374,8 +394,27 @@ class DebRepositoryBuilder:
     def clone_repo(self) -> None:
         """Clone the current Github repository into the container.
 
+        In local output mode no pages branch is cloned: the output directory
+        itself becomes the working folder and nothing is committed or pushed.
+
         :raises git.GitCommandError: If the repository cannot be cloned.
         """
+        if self.config["output_dir"]:
+            logging.info(
+                "Local output mode, writing repo to %s", self.config["output_dir"]
+            )
+            self.git_working_folder = self.config["output_dir"]
+            if os.path.lexists(self.git_working_folder):
+                if os.path.isdir(self.git_working_folder) and not os.path.islink(
+                    self.git_working_folder
+                ):
+                    shutil.rmtree(self.git_working_folder)
+                else:
+                    os.unlink(self.git_working_folder)
+            os.makedirs(self.git_working_folder, exist_ok=True)
+            self.gh_branch_exists = False
+            return
+
         logging.info("Cloning current Github page")
 
         # Extract repository slug from the URL
@@ -785,8 +824,16 @@ class DebRepositoryBuilder:
 
         Uses gitpython to add and commit changes to the local git repository
         and push them to the specified branch of the GitHub repository.
+        In local output mode the repository is left in ``output_dir`` as-is.
 
         """
+        if self.config["output_dir"]:
+            logging.info(
+                "Local output mode, repo available at %s",
+                os.path.join(self.config["output_dir"], self.config["apt_folder"]),
+            )
+            return
+
         # Commit and push changes
         logging.info("Saving changes")
 
