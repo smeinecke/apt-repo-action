@@ -1,0 +1,83 @@
+name: selftest
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  local-output-mode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create test packages and signing key
+        run: |
+          set -e
+          # minimal but valid .deb files using the tilde-codename scheme
+          for spec in "testpkg_1.0~bookworm_amd64" "testpkg_1.0~focal_amd64"; do
+            pkg="${spec%%_*}"; rest="${spec#*_}"; ver="${rest%_*}"; arch="${rest##*_}"
+            rm -rf "build-$spec" && mkdir -p "build-$spec/DEBIAN"
+            printf '%s\n' \
+              "Package: $pkg" \
+              "Version: $ver" \
+              "Section: misc" \
+              "Priority: optional" \
+              "Architecture: $arch" \
+              "Maintainer: Selftest <selftest@example.com>" \
+              "Description: selftest package" \
+              > "build-$spec/DEBIAN/control"
+            dpkg-deb --build "build-$spec" "$spec.deb" >/dev/null
+          done
+          ls -l ./*.deb
+          # throwaway signing key; export it into the step environment
+          printf '%s\n' \
+            '%no-protection' \
+            'Key-Type: RSA' \
+            'Key-Length: 2048' \
+            'Name-Real: APT Selftest Key' \
+            'Name-Email: selftest@example.com' \
+            'Expire-Date: 0' \
+            '%commit' \
+            > genkey
+          gpg --batch --gen-key genkey
+          gpg --export-secret-keys --armor selftest@example.com > selftest-private.key
+          {
+            echo 'SELFTEST_PRIVATE_KEY<<KEYEOF'
+            cat selftest-private.key
+            echo 'KEYEOF'
+          } >> "$GITHUB_ENV"
+
+      - name: Run action in local output mode
+        uses: ./
+        with:
+          repo_supported_arch: amd64
+          repo_supported_version: |
+            bookworm
+            focal
+          file: "*.deb"
+          version_by_filename: true
+          private_key: ${{ env.SELFTEST_PRIVATE_KEY }}
+          output_dir: selftest-out
+          debug: 1
+
+      - name: Verify repository structure and signature
+        run: |
+          set -e
+          test -f selftest-out/repo/dists/bookworm/InRelease
+          test -f selftest-out/repo/dists/bookworm/Release.gpg
+          test -f selftest-out/repo/dists/focal/InRelease
+          test -f selftest-out/public.key
+          test -f selftest-out/public.gpg
+          zcat selftest-out/repo/dists/bookworm/main/binary-amd64/Packages.gz | grep -q '^Version: 1.0~bookworm$'
+          zcat selftest-out/repo/dists/focal/main/binary-amd64/Packages.gz | grep -q '^Version: 1.0~focal$'
+          ! zcat selftest-out/repo/dists/bookworm/main/binary-amd64/Packages.gz | grep -q 'focal'
+          test -f selftest-out/repo/pool/main/t/testpkg/testpkg_1.0~bookworm_amd64.deb
+          # the key generated above is still in the default keyring
+          gpg --verify selftest-out/repo/dists/bookworm/Release.gpg selftest-out/repo/dists/bookworm/Release
+          echo "repository structure and signature verified"

@@ -2,8 +2,8 @@ name: "Github pages debian/ubuntu repository"
 description: "Setup and manage APT repo on Github pages"
 inputs:
   github_token:
-    description: "Github token with commit and push scope"
-    required: true
+    description: "Github token with commit and push scope (not needed when output_dir is used)"
+    required: false
   repo_supported_arch:
     description: "Newline-delimited list of supported architecture"
     required: true
