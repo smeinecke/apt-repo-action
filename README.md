@@ -48,6 +48,10 @@ Location of APT repo folder relative to root of Github pages (`..` components ar
 
 Target repository of the Github pages in `owner/repository` form. Defaults to current repository.
 
+### `output_dir`
+
+Write the repository to this local directory (relative to the workspace, `..` components are rejected) instead of cloning and pushing to a pages branch. In this mode `github_token` and `github_repository` are not needed, nothing is committed or pushed, and the resulting repository layout (including the exported `public.key`/`public.gpg`) is left in the directory for further use, e.g. as a workflow artifact or for validating a release import. The directory is recreated from scratch on every run.
+
 ### `skip_duplicates`
 
 Skip already added packages if same version already exists (regardless of checksum), instead of failing. Default is `false`
